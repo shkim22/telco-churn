@@ -8,18 +8,34 @@ Needs [uv](https://docs.astral.sh/uv/). Run commands from the repo root.
 
 ```bash
 uv sync                                          # install from the lockfile
-uv run scripts/train.py                          # download data, train, save to models/
+uv run scripts/train.py --note "baseline"        # download data, train, log a run to MLflow
+uv run scripts/promote.py RUN_ID                 # make that run the champion
+uv run scripts/export_champion.py                # write the champion to models/
 uv run scripts/predict.py data/01_raw/telco.csv  # score a CSV into data/04_predictions/
-uv run pytest                                    # tests; no network needed
-uv run ruff check .                              # lint
 ```
 
-Use `uv sync --no-dev` where only training and scoring are needed.
+Checks: `uv run pytest` and `uv run ruff check .`. Tests need no network.
+
+## Experiments
+
+```bash
+uv run scripts/train.py --set model.alpha=10 --note "stronger penalty"
+uv run mlflow ui                                 # compare runs at localhost:5000
+```
+
+- **Compare runs on `cv_log_loss`.** Use the `test_` metrics only to check the winner. Picking by test score makes that score look better than it is.
+- **Commit before a run you might ship.** Each run records its git commit, and flags uncommitted changes.
+- **Training never changes production.** Only `promote.py` moves `@champion`, and it refuses runs that failed the quality gate.
+- **To roll back,** promote the earlier run again, then export and rebuild.
+
+Runs are stored in `mlflow.db` and `mlruns/` on your machine, not in git. Set `MLFLOW_TRACKING_URI` to use a shared server. MLflow sends anonymous usage data by default; set `MLFLOW_DISABLE_TELEMETRY=true` to stop it.
 
 ## Serve it
 
+Promote and export a champion first. The image ships whatever is in `models/`.
+
 ```bash
-docker build -t telco-churn .            # installs, trains, and checks the quality gate
+docker build -t telco-churn .
 docker run -p 8000:8000 telco-churn
 curl --json @examples/request.json localhost:8000/predict
 ```
@@ -27,10 +43,10 @@ curl --json @examples/request.json localhost:8000/predict
 | Endpoint | What it does |
 |---|---|
 | `POST /predict` | Scores 1 to 1,000 customers. Bad input gets a 422 naming the field |
-| `GET /health` | Model version, training date and held-out ROC AUC |
+| `GET /health` | Model version, MLflow run, git commit, training date and held-out ROC AUC |
 | `GET /docs` | Interactive docs |
 
-Without Docker: `uv run uvicorn telco_churn.api.main:app`, after training. For large files, use `scripts/predict.py` rather than the API.
+Without Docker: `uv run uvicorn telco_churn.api.main:app`, after exporting a champion. For large files, use `scripts/predict.py` rather than the API.
 
 The service has no authentication. Do not expose it to the internet as is.
 
@@ -42,7 +58,8 @@ To change the offer economics without rebuilding, mount a file over `/app/config
 |---|---|
 | `src/telco_churn/data.py` | Download, validation, cleaning, train/test split |
 | `src/telco_churn/features.py` | Feature transformations |
-| `src/telco_churn/train.py` | Fit, evaluate, quality gate, save |
+| `src/telco_churn/train.py` | Fit, cross-validate, evaluate, quality gate |
+| `src/telco_churn/tracking.py` | Log to MLflow, promote, export |
 | `src/telco_churn/policy.py` | Expected value of contacting a customer |
 | `src/telco_churn/predict.py` | Load the model and score customers |
 | `src/telco_churn/api/` | FastAPI service: `main.py`, `routes.py`, `schemas.py` |
@@ -58,9 +75,9 @@ To change the offer economics without rebuilding, mount a file over `/app/config
 ## Behaviour to know about
 
 - Training stops if the raw file's checksum changes. For new data, update `sha256` in `config/train.yaml`.
-- Training saves nothing if held-out ROC AUC is below `min_roc_auc`.
+- A run below `min_roc_auc` is logged and exits with an error, and cannot be promoted.
 - Scoring rejects the whole file if a column is missing or a value is unexpected, such as a new contract type.
-- Scoring refuses a model saved by a different scikit-learn version. Retrain after upgrading.
+- Scoring refuses a model saved by a different scikit-learn version. Retrain after upgrading. Building the image checks this.
 - Only load `model.joblib` files you trained: joblib files can run code when opened.
 
 ## Limits
