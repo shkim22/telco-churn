@@ -12,8 +12,6 @@ model:
   alpha: 1.0  # L2 penalty strength
   max_iter: 5000
 
-# Training fails, and saves nothing, if the held-out score is below this.
+# A run below this held-out score is still logged, but cannot be promoted.
 quality_gate:
   min_roc_auc: 0.82
-
-output_dir: models

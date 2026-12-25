@@ -19,9 +19,12 @@ dev = [
     "httpx>=0.29.0",
     "jupyter>=1.1",
     "lightgbm>=4.5",
-    "matplotlib>=3.9",
     "pytest>=8.0",
     "ruff>=0.8",
+]
+train = [
+    "matplotlib>=3.11.2",
+    "mlflow>=3.19.0",
 ]
 
 [build-system]
@@ -33,6 +36,9 @@ packages = ["src/telco_churn"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv]
+default-groups = ["dev", "train"]
 
 [tool.ruff]
 line-length = 100

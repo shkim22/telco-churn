@@ -55,5 +55,7 @@ class PredictionResponse(BaseModel):
 class Health(BaseModel):
     status: Literal["ok"]
     model_version: str
+    run_id: str
+    git_commit: str
     trained_at: str
     roc_auc: float
