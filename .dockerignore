@@ -1,0 +1,9 @@
+# Allow only what the image needs, so data and local models never leak in.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src
+!scripts
+!config
+**/__pycache__

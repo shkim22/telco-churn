@@ -16,6 +16,26 @@ uv run ruff check .                              # lint
 
 Use `uv sync --no-dev` where only training and scoring are needed.
 
+## Serve it
+
+```bash
+docker build -t telco-churn .            # installs, trains, and checks the quality gate
+docker run -p 8000:8000 telco-churn
+curl --json @examples/request.json localhost:8000/predict
+```
+
+| Endpoint | What it does |
+|---|---|
+| `POST /predict` | Scores 1 to 1,000 customers. Bad input gets a 422 naming the field |
+| `GET /health` | Model version, training date and held-out ROC AUC |
+| `GET /docs` | Interactive docs |
+
+Without Docker: `uv run uvicorn telco_churn.api.main:app`, after training. For large files, use `scripts/predict.py` rather than the API.
+
+The service has no authentication. Do not expose it to the internet as is.
+
+To change the offer economics without rebuilding, mount a file over `/app/config/policy.yaml`.
+
 ## Layout
 
 | Path | What is there |
@@ -25,6 +45,7 @@ Use `uv sync --no-dev` where only training and scoring are needed.
 | `src/telco_churn/train.py` | Fit, evaluate, quality gate, save |
 | `src/telco_churn/policy.py` | Expected value of contacting a customer |
 | `src/telco_churn/predict.py` | Load the model and score customers |
+| `src/telco_churn/api/` | FastAPI service: `main.py`, `routes.py`, `schemas.py` |
 | `scripts/` | Thin command-line entry points for schedulers |
 | `config/train.yaml` | Data source, split, model settings, quality gate |
 | `config/policy.yaml` | Offer economics. **Placeholders: replace before use** |
