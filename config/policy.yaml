@@ -1,0 +1,5 @@
+# PLACEHOLDERS, not derived from data. Replace before acting on `contact`.
+save_rate: 0.20    # share of would-be churners an offer keeps
+offer_cost: 40.0   # $ per customer contacted
+margin: 0.60       # gross margin on monthly charges
+horizon_months: 12 # months of revenue credited to a save

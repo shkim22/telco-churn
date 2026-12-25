@@ -1,0 +1,19 @@
+data:
+  url: https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv
+  sha256: 16320c9c1ec72448db59aa0a26a0b95401046bef5d02fd3aeb906448e3055e91
+  raw_path: data/01_raw/telco.csv
+
+split:
+  test_size: 0.2
+  seed: 42
+
+model:
+  n_knots: 5
+  alpha: 1.0  # L2 penalty strength
+  max_iter: 5000
+
+# Training fails, and saves nothing, if the held-out score is below this.
+quality_gate:
+  min_roc_auc: 0.82
+
+output_dir: models
