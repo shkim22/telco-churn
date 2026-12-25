@@ -2,10 +2,12 @@
 
 import hashlib
 import os
+import ssl
 import urllib.request
 from pathlib import Path
 
 import pandas as pd
+import truststore
 from sklearn.model_selection import train_test_split
 
 ID = "customerID"
@@ -49,7 +51,9 @@ def fetch_raw(url: str, path: str | Path, sha256: str) -> Path:
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".part")
-        with urllib.request.urlopen(url, timeout=60) as response:
+        # Use the operating system's certificates: python.org's macOS build ships with none.
+        context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        with urllib.request.urlopen(url, timeout=60, context=context) as response:
             tmp.write_bytes(response.read())
         _check_sha256(tmp, sha256)
         os.replace(tmp, path)
