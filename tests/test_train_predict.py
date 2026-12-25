@@ -1,5 +1,3 @@
-import hashlib
-
 import pandas as pd
 import pytest
 
@@ -8,23 +6,6 @@ from telco_churn.predict import load_model, score
 from telco_churn.train import QualityGateError, run
 
 POLICY = Policy(save_rate=0.2, offer_cost=40, margin=0.6, horizon_months=12)
-
-
-@pytest.fixture
-def config(customers, tmp_path):
-    raw = tmp_path / "raw.csv"
-    customers.to_csv(raw, index=False)
-    return {
-        "data": {
-            "url": "unused",
-            "raw_path": str(raw),
-            "sha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
-        },
-        "split": {"test_size": 0.25, "seed": 0},
-        "model": {"n_knots": 5, "alpha": 1.0, "max_iter": 5000},
-        "quality_gate": {"min_roc_auc": 0.6},
-        "output_dir": str(tmp_path / "models"),
-    }
 
 
 def test_train_save_load_score(config, customers, tmp_path):
