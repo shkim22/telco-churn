@@ -31,7 +31,9 @@ def test_track_promote_export_and_roll_back(store, config, customers, tmp_path):
     assert run.data.metrics == pytest.approx(result.metrics)
     assert champion_version() is None, "training alone must not change production"
 
-    config["model"]["alpha"] = 50.0
+    config["model"]["alpha"] = (
+        2.0  # scores better here, so returning to the first is a rollback to a worse model
+    )
     second, _ = track(config)
     assert promote(first) == "1"
     assert promote(second) == "2"
