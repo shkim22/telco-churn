@@ -5,6 +5,8 @@ import pandas as pd
 import pytest
 
 from telco_churn.data import CATEGORIES
+from telco_churn.tracking import save_bundle
+from telco_churn.train import train
 
 
 @pytest.fixture
@@ -34,5 +36,19 @@ def config(customers, tmp_path):
         "split": {"test_size": 0.25, "seed": 0},
         "model": {"n_knots": 5, "alpha": 1.0, "max_iter": 5000},
         "quality_gate": {"min_roc_auc": 0.6},
-        "output_dir": str(tmp_path / "models"),
     }
+
+
+@pytest.fixture
+def model_dir(config, tmp_path):
+    """A trained model exported for serving, without going through MLflow."""
+    result = train(config)
+    metadata = {
+        "model_version": "1-abcdef12",
+        "run_id": "abcdef12",
+        "git_commit": "0123abc",
+        "trained_at": "2026-01-01T00:00:00+00:00",
+        "metrics": result.metrics,
+    }
+    save_bundle(result.model, metadata, tmp_path / "models")
+    return tmp_path / "models"

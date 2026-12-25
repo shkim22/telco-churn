@@ -20,8 +20,10 @@ def health(request: Request) -> Health:
     return Health(
         status="ok",
         model_version=state.model_version,
+        run_id=state.metadata["run_id"],
+        git_commit=state.metadata["git_commit"],
         trained_at=state.metadata["trained_at"],
-        roc_auc=state.metadata["metrics"]["roc_auc"],
+        roc_auc=state.metadata["metrics"]["test_roc_auc"],
     )
 
 

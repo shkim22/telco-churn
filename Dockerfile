@@ -1,5 +1,4 @@
-# Build stage: install locked dependencies, then train. The build fails if the
-# model misses the quality gate, so every image holds a model that passed.
+# Ships the champion model. Run scripts/export_champion.py first: it writes models/.
 FROM python:3.12-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
@@ -7,23 +6,23 @@ WORKDIR /app
 
 # Dependencies change rarely, so they get their own cached layer.
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev --no-install-project
+RUN uv sync --locked --no-default-groups --no-install-project
 
 COPY README.md ./
 COPY src ./src
-RUN uv sync --locked --no-dev --no-editable
+RUN uv sync --locked --no-default-groups --no-editable
 
-COPY scripts ./scripts
-COPY config ./config
-RUN .venv/bin/python scripts/train.py
+# Fail the build, not the deployment, if the model cannot be loaded.
+COPY models/model.joblib models/metadata.json ./models/
+RUN .venv/bin/python -c "from telco_churn.predict import load_model; load_model('models/model.joblib')"
 
-# Runtime stage: no uv, source tree or training data.
+# Runtime stage: no uv, MLflow, source tree or training data.
 FROM python:3.12-slim
 RUN useradd --create-home app
 WORKDIR /app
 COPY --from=build /app/.venv ./.venv
 COPY --from=build /app/models ./models
-COPY --from=build /app/config/policy.yaml ./config/policy.yaml
+COPY config/policy.yaml ./config/policy.yaml
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER app
 EXPOSE 8000

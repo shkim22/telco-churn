@@ -1,22 +1,24 @@
-"""Fit, evaluate and save the model."""
+"""Fit and evaluate the model. Knows nothing about MLflow."""
 
-import json
-import platform
-from datetime import UTC, datetime
-from pathlib import Path
+from dataclasses import dataclass
 
-import joblib
-import sklearn
+import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_auc_score
+from sklearn.model_selection import StratifiedKFold, cross_validate
 from sklearn.pipeline import Pipeline, make_pipeline
 
 from telco_churn import data
 from telco_churn.features import build_preprocessor
 
 
-class QualityGateError(RuntimeError):
-    """The trained model scored below the minimum allowed."""
+@dataclass(frozen=True)
+class TrainResult:
+    model: Pipeline
+    metrics: dict[str, float]
+    X_test: pd.DataFrame
+    y_test: pd.Series
+    passed_gate: bool
 
 
 def build_model(n_knots: int = 5, alpha: float = 1.0, max_iter: int = 5000) -> Pipeline:
@@ -28,38 +30,32 @@ def build_model(n_knots: int = 5, alpha: float = 1.0, max_iter: int = 5000) -> P
 def evaluate(model: Pipeline, X, y) -> dict[str, float]:
     p = model.predict_proba(X)[:, 1]
     return {
-        "roc_auc": float(roc_auc_score(y, p)),
-        "pr_auc": float(average_precision_score(y, p)),
-        "log_loss": float(log_loss(y, p)),
-        "brier": float(brier_score_loss(y, p)),
-        "mean_predicted": float(p.mean()),
-        "churn_rate": float(y.mean()),
+        "test_roc_auc": float(roc_auc_score(y, p)),
+        "test_pr_auc": float(average_precision_score(y, p)),
+        "test_log_loss": float(log_loss(y, p)),
+        "test_brier": float(brier_score_loss(y, p)),
     }
 
 
-def run(config: dict) -> dict:
-    """Train from a config, save model.joblib and metadata.json, and return the metadata."""
+def cross_validated(model: Pipeline, X, y) -> dict[str, float]:
+    """Scores for choosing between runs, so the test set is not used to pick a winner."""
+    folds = StratifiedKFold(5, shuffle=True, random_state=7)
+    scores = cross_validate(model, X, y, cv=folds, scoring=["roc_auc", "neg_log_loss"])
+    return {
+        "cv_roc_auc": float(scores["test_roc_auc"].mean()),
+        "cv_log_loss": float(-scores["test_neg_log_loss"].mean()),
+    }
+
+
+def train(config: dict) -> TrainResult:
     source = config["data"]
     path = data.fetch_raw(source["url"], source["raw_path"], source["sha256"])
     X, y = data.load_training_data(path)
     X_train, X_test, y_train, y_test = data.split(X, y, **config["split"])
 
-    model = build_model(**config["model"]).fit(X_train, y_train)
-    metrics = evaluate(model, X_test, y_test)
-
-    minimum = config["quality_gate"]["min_roc_auc"]
-    if metrics["roc_auc"] < minimum:
-        raise QualityGateError(f"ROC AUC {metrics['roc_auc']:.3f} is below {minimum}; not saved")
-
-    metadata = {
-        "trained_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "rows": {"train": len(X_train), "test": len(X_test)},
-        "metrics": metrics,
-        "config": config,
-        "versions": {"python": platform.python_version(), "scikit-learn": sklearn.__version__},
-    }
-    out = Path(config["output_dir"])
-    out.mkdir(parents=True, exist_ok=True)
-    joblib.dump(model, out / "model.joblib")
-    (out / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    return metadata
+    model = build_model(**config["model"])
+    metrics = cross_validated(model, X_train, y_train)
+    model.fit(X_train, y_train)
+    metrics |= evaluate(model, X_test, y_test)
+    passed = metrics["test_roc_auc"] >= config["quality_gate"]["min_roc_auc"]
+    return TrainResult(model, metrics, X_test, y_test, passed)

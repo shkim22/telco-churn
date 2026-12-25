@@ -1,4 +1,4 @@
-# Allow only what the image needs, so data and local models never leak in.
+# Allow only what the image needs, so data and experiment history never leak in.
 *
 !pyproject.toml
 !uv.lock
@@ -6,4 +6,6 @@
 !src
 !scripts
 !config
+!models/model.joblib
+!models/metadata.json
 **/__pycache__

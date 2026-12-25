@@ -5,6 +5,8 @@ __pycache__/
 .ruff_cache/
 .ipynb_checkpoints/
 dist/
+mlflow.db
+mlruns/
 data/*/*
 models/*
 !**/.gitkeep

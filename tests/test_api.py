@@ -9,15 +9,13 @@ from telco_churn.api.main import app
 from telco_churn.api.schemas import Customer
 from telco_churn.data import CATEGORIES, NUMERIC
 from telco_churn.predict import load_model, score
-from telco_churn.train import run
 
 ROOT = Path(__file__).parents[1]
 
 
 @pytest.fixture
-def client(config, monkeypatch):
-    run(config)
-    monkeypatch.setenv("MODEL_DIR", config["output_dir"])
+def client(model_dir, monkeypatch):
+    monkeypatch.setenv("MODEL_DIR", str(model_dir))
     monkeypatch.setenv("POLICY_PATH", str(ROOT / "config/policy.yaml"))
     with TestClient(app) as client:
         yield client
@@ -37,14 +35,15 @@ def test_schema_matches_training_data():
 def test_health_identifies_the_model(client):
     health = client.get("/health").json()
     assert health["status"] == "ok"
-    assert len(health["model_version"]) == 12
-    assert health["trained_at"]
+    assert health["model_version"] == "1-abcdef12"
+    assert health["run_id"] == "abcdef12"
+    assert health["git_commit"] == "0123abc"
 
 
-def test_api_matches_batch_scoring(client, config, body):
+def test_api_matches_batch_scoring(client, model_dir, body):
     response = client.post("/predict", json=body)
     assert response.status_code == 200
-    model = load_model(Path(config["output_dir"]) / "model.joblib")
+    model = load_model(model_dir / "model.joblib")
     expected = score(model, pd.DataFrame(body["customers"]), app.state.policy)
     pd.testing.assert_frame_equal(pd.DataFrame(response.json()["predictions"]), expected)
 
