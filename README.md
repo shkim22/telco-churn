@@ -25,8 +25,8 @@ uv run mlflow ui                                 # compare runs at localhost:500
 
 - **Compare runs on `cv_log_loss`.** Use the `test_` metrics only to check the winner. Picking by test score makes that score look better than it is.
 - **Commit before a run you might ship.** Each run records its git commit, and flags uncommitted changes.
-- **Training never changes production.** Only `promote.py` moves `@champion`, and it refuses runs that failed the quality gate.
-- **To roll back,** promote the earlier run again, then export and rebuild.
+- **Training never changes production.** Only `promote.py` moves `@champion`, and it refuses runs that failed the quality gate or score clearly worse than the champion.
+- **To roll back,** promote the earlier run again, then release it.
 
 Runs are stored in `mlflow.db` and `mlruns/` on your machine, not in git. Set `MLFLOW_TRACKING_URI` to use a shared server. MLflow sends anonymous usage data by default; set `MLFLOW_DISABLE_TELEMETRY=true` to stop it.
 
@@ -52,6 +52,29 @@ The service has no authentication. Do not expose it to the internet as is.
 
 To change the offer economics without rebuilding, mount a file over `/app/config/policy.yaml`.
 
+## Deploy it
+
+```bash
+uv run scripts/release.py    # after promoting a run trained on main
+gh run watch                 # follow the deployment
+```
+
+`release.py` publishes the champion as a GitHub release. The `deploy` workflow then:
+
+1. Runs the tests, and re-scores the held-out data to confirm the model matches its recorded metrics.
+2. Builds the image from the commit that trained the model, and checks it serves that model.
+3. Pushes `ghcr.io/shkim22/telco-churn:model-<version>` and points `:champion` at it.
+
+If any step fails, `:champion` stays where it was. Releasing an earlier champion again reuses its image, so a rollback does not rebuild.
+
+A code change needs a new model: merge it, then train, promote and release. Images are not run anywhere yet. To run one:
+
+```bash
+gh auth refresh -s read:packages
+gh auth token | docker login ghcr.io -u shkim22 --password-stdin
+docker run --platform linux/amd64 --pull always -p 8000:8000 ghcr.io/shkim22/telco-churn:champion
+```
+
 ## Layout
 
 | Path | What is there |
@@ -60,6 +83,7 @@ To change the offer economics without rebuilding, mount a file over `/app/config
 | `src/telco_churn/features.py` | Feature transformations |
 | `src/telco_churn/train.py` | Fit, cross-validate, evaluate, quality gate |
 | `src/telco_churn/tracking.py` | Log to MLflow, promote, export |
+| `src/telco_churn/release.py` | Publish the champion as a GitHub release |
 | `src/telco_churn/policy.py` | Expected value of contacting a customer |
 | `src/telco_churn/predict.py` | Load the model and score customers |
 | `src/telco_churn/api/` | FastAPI service: `main.py`, `routes.py`, `schemas.py` |

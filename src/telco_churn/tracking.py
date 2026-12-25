@@ -23,6 +23,8 @@ from telco_churn.train import TrainResult, train
 EXPERIMENT = "telco-churn"
 MODEL_NAME = "churn-predictor"
 CHAMPION = "champion"
+# How much worse than the champion a new model's cv_log_loss may be.
+MAX_LOG_LOSS_INCREASE = 0.005
 # SplineTransformer stores these. Listing them avoids pickle, which can run code when loaded.
 TRUSTED_TYPES = [
     "scipy.interpolate._bsplines.BSpline",
@@ -99,18 +101,32 @@ def champion_version():
         raise
 
 
-def promote(run_id: str) -> str:
+def promote(run_id: str, allow_worse: bool = False) -> str:
     """Point @champion at a run's model and return its version.
 
     A run is registered the first time it is promoted. Promoting an earlier run
     again reuses its version, which is how to roll back.
+
+    Refuses a new model clearly worse than the champion, unless allow_worse is set.
+    Rolling back is always allowed.
+    Scores are only comparable when both runs used the same data and split.
     """
     client = MlflowClient()
-    gate = client.get_run(run_id).data.tags.get("quality_gate")
+    candidate = client.get_run(run_id).data
+    gate = candidate.tags.get("quality_gate")
     if gate != "passed":
         raise PromotionError(f"run {run_id} has quality gate status {gate!r}, not 'passed'")
 
     existing = client.search_model_versions(f"name='{MODEL_NAME}' and run_id='{run_id}'")
+    current = champion_version()
+    if current and not existing and not allow_worse:
+        champion = client.get_run(current.run_id).data
+        same = ("data.sha256", "split.test_size", "split.seed")
+        if all(candidate.params[k] == champion.params[k] for k in same):
+            increase = candidate.metrics["cv_log_loss"] - champion.metrics["cv_log_loss"]
+            if increase > MAX_LOG_LOSS_INCREASE:
+                raise PromotionError(f"cv_log_loss is {increase:.4f} worse than the champion's")
+
     if existing:
         version = existing[0].version
     else:

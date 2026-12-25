@@ -53,3 +53,16 @@ def test_failed_run_is_logged_but_cannot_be_promoted(store, config):
     with pytest.raises(PromotionError, match="failed"):
         promote(run_id)
     assert champion_version() is None
+
+
+def test_clearly_worse_model_needs_an_override(store, config):
+    good, _ = track(config)
+    promote(good)
+    config["model"]["alpha"] = 1e6  # shrinks every coefficient to about zero
+    config["quality_gate"]["min_roc_auc"] = 0.0
+    worse, _ = track(config)
+    with pytest.raises(PromotionError, match="worse than the champion"):
+        promote(worse)
+    assert champion_version().run_id == good
+    promote(worse, allow_worse=True)
+    assert champion_version().run_id == worse
