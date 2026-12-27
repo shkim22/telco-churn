@@ -23,6 +23,7 @@ from telco_churn.train import TrainResult, train
 EXPERIMENT = "telco-churn"
 MODEL_NAME = "churn-predictor"
 CHAMPION = "champion"
+REFERENCE_FILE = "monitoring_reference.json"
 # How much worse than the champion a new model's cv_log_loss may be.
 MAX_LOG_LOSS_INCREASE = 0.005
 # SplineTransformer stores these. Listing them avoids pickle, which can run code when loaded.
@@ -80,6 +81,7 @@ def track(config: dict, note: str = "") -> tuple[str, TrainResult]:
         mlflow.log_param("features", ",".join(result.X_test.columns))
         mlflow.log_metrics(result.metrics)
         mlflow.set_tag("quality_gate", "passed" if result.passed_gate else "failed")
+        mlflow.log_dict(result.reference, REFERENCE_FILE)
         mlflow.log_figure(_calibration_plot(result), "calibration.png")
         mlflow.sklearn.log_model(
             result.model,
@@ -135,6 +137,13 @@ def promote(run_id: str, allow_worse: bool = False) -> str:
     return str(version)
 
 
+def _load_reference(run_id: str) -> dict | None:
+    """Return the run's monitoring profile, or None for runs older than monitoring."""
+    if REFERENCE_FILE not in {f.path for f in MlflowClient().list_artifacts(run_id)}:
+        return None
+    return mlflow.artifacts.load_dict(f"runs:/{run_id}/{REFERENCE_FILE}")
+
+
 def export_champion(output_dir: str | Path) -> dict:
     """Write the champion as plain files, so serving does not need MLflow."""
     entry = champion_version()
@@ -153,6 +162,7 @@ def export_champion(output_dir: str | Path) -> dict:
         "trained_at": trained_at.isoformat(timespec="seconds"),
         "metrics": run.data.metrics,
         "params": run.data.params,
+        "reference": _load_reference(entry.run_id),
     }
     save_bundle(model, metadata, output_dir)
     return metadata

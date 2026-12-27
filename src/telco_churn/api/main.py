@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from telco_churn.api.routes import router
 from telco_churn.policy import Policy
 from telco_churn.predict import load_model
+from telco_churn.prediction_log import PredictionLog
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -27,6 +28,9 @@ async def lifespan(app: FastAPI):
     app.state.metadata = json.loads((model_dir / "metadata.json").read_text())
     app.state.model_version = app.state.metadata["model_version"]
     app.state.policy = Policy(**yaml.safe_load(policy_path.read_text()))
+    # Off unless a path is set, because the log holds customer attributes.
+    log_path = os.environ.get("PREDICTION_LOG")
+    app.state.prediction_log = PredictionLog(log_path) if log_path else None
     yield
 
 

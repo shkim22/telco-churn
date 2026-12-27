@@ -49,6 +49,7 @@ def model_dir(config, tmp_path):
         "git_commit": "0123abc",
         "trained_at": "2026-01-01T00:00:00+00:00",
         "metrics": result.metrics,
+        "reference": result.reference,
     }
     save_bundle(result.model, metadata, tmp_path / "models")
     return tmp_path / "models"

@@ -43,6 +43,7 @@ def test_track_promote_export_and_roll_back(store, config, customers, tmp_path):
     export_champion(tmp_path / "out")
     metadata = json.loads((tmp_path / "out/metadata.json").read_text())
     assert metadata["model_version"] == f"1-{first[:8]}"
+    assert metadata["reference"] == result.reference
     exported = load_model(tmp_path / "out/model.joblib")
     X = make_features(customers)
     np.testing.assert_array_equal(exported.predict_proba(X), result.model.predict_proba(X))

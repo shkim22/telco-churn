@@ -41,6 +41,9 @@ class PredictionRequest(BaseModel):
 
 
 class Prediction(BaseModel):
+    prediction_id: Annotated[
+        str, Field(description="Keep this to match the outcome to the prediction later")
+    ]
     customerID: str
     churn_probability: float
     expected_value: Annotated[float, Field(description="Net $ from contacting this customer")]
@@ -59,3 +62,4 @@ class Health(BaseModel):
     git_commit: str
     trained_at: str
     roc_auc: float
+    prediction_logging: bool

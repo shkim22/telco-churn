@@ -9,4 +9,5 @@ mlflow.db
 mlruns/
 data/*/*
 models/*
+reports/*
 !**/.gitkeep

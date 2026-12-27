@@ -1,0 +1,8 @@
+# PSI (population stability index) measures how far a distribution has moved.
+psi_watch: 0.1        # worth a look
+psi_alert: 0.2        # large shift
+min_predictions: 500  # below this, sampling noise can look like drift
+
+min_churners: 50           # outcomes needed before judging performance
+max_auc_drop: 0.03         # versus the AUC the model expects for the same customers
+max_calibration_gap: 0.05  # average predicted churn versus actual churn rate

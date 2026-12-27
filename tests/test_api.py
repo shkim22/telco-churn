@@ -45,7 +45,8 @@ def test_api_matches_batch_scoring(client, model_dir, body):
     assert response.status_code == 200
     model = load_model(model_dir / "model.joblib")
     expected = score(model, pd.DataFrame(body["customers"]), app.state.policy)
-    pd.testing.assert_frame_equal(pd.DataFrame(response.json()["predictions"]), expected)
+    actual = pd.DataFrame(response.json()["predictions"]).drop(columns="prediction_id")
+    pd.testing.assert_frame_equal(actual, expected)
 
 
 @pytest.mark.parametrize(
@@ -85,3 +86,27 @@ def test_service_does_not_start_without_a_model(tmp_path, monkeypatch):
     monkeypatch.setenv("MODEL_DIR", str(tmp_path))
     with pytest.raises(FileNotFoundError), TestClient(app):
         pass
+
+
+def test_predictions_are_logged_without_customer_ids(model_dir, body, tmp_path, monkeypatch):
+    log = tmp_path / "logs/predictions.jsonl"
+    monkeypatch.setenv("MODEL_DIR", str(model_dir))
+    monkeypatch.setenv("POLICY_PATH", str(ROOT / "config/policy.yaml"))
+    monkeypatch.setenv("PREDICTION_LOG", str(log))
+    with TestClient(app) as client:
+        assert client.get("/health").json()["prediction_logging"] is True
+        returned = client.post("/predict", json=body).json()["predictions"]
+        records = [json.loads(line) for line in log.read_text().splitlines()]
+        assert [r["prediction_id"] for r in records] == [p["prediction_id"] for p in returned]
+        assert records[0]["churn_probability"] == returned[0]["churn_probability"]
+        assert not any(c["customerID"] in log.read_text() for c in body["customers"])
+
+        def broken(records):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(app.state.prediction_log, "write", broken)
+        assert client.post("/predict", json=body).status_code == 200
+
+
+def test_logging_is_off_by_default(client):
+    assert client.get("/health").json()["prediction_logging"] is False

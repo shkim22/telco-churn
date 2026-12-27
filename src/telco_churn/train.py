@@ -10,6 +10,7 @@ from sklearn.pipeline import Pipeline, make_pipeline
 
 from telco_churn import data
 from telco_churn.features import build_preprocessor
+from telco_churn.monitoring import build_reference
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,7 @@ class TrainResult:
     X_test: pd.DataFrame
     y_test: pd.Series
     passed_gate: bool
+    reference: dict
 
 
 def build_model(n_knots: int = 5, alpha: float = 1.0, max_iter: int = 5000) -> Pipeline:
@@ -58,4 +60,5 @@ def train(config: dict) -> TrainResult:
     model.fit(X_train, y_train)
     metrics |= evaluate(model, X_test, y_test)
     passed = metrics["test_roc_auc"] >= config["quality_gate"]["min_roc_auc"]
-    return TrainResult(model, metrics, X_test, y_test, passed)
+    reference = build_reference(X_train, model.predict_proba(X_test)[:, 1])
+    return TrainResult(model, metrics, X_test, y_test, passed, reference)
