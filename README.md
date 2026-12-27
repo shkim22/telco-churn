@@ -75,6 +75,46 @@ gh auth token | docker login ghcr.io -u shkim22 --password-stdin
 docker run --platform linux/amd64 --pull always -p 8000:8000 ghcr.io/shkim22/telco-churn:champion
 ```
 
+## Monitor it
+
+Logging is off by default, because the log holds customer attributes such as gender and services. To turn it on, set a path:
+
+```bash
+PREDICTION_LOG=data/05_monitoring/predictions.jsonl uv run uvicorn telco_churn.api.main:app
+```
+
+Each prediction gets a random `prediction_id`, returned to the caller and written to the log. The log never holds customer IDs. Keep the `prediction_id` with your customer record so the outcome can be matched later.
+
+```bash
+uv run scripts/monitor.py data/05_monitoring/predictions.jsonl --days 7
+uv run scripts/monitor.py data/05_monitoring/predictions.jsonl --outcomes outcomes.csv
+```
+
+`outcomes.csv` needs two columns: `prediction_id`, and `churned` (Yes or No). The script writes `reports/monitoring.html` and exits with 2 on an alert, so a scheduler can act on it. Thresholds are in `config/monitoring.yaml`.
+
+To see what it catches, simulate traffic:
+
+```bash
+uv run scripts/simulate_traffic.py behaviour_change
+uv run scripts/monitor.py data/05_monitoring/simulated/behaviour_change/predictions.jsonl \
+  --outcomes data/05_monitoring/simulated/behaviour_change/outcomes.csv
+```
+
+Share of 40 simulated runs that raised an alert, with 2,000 predictions each:
+
+| Scenario | Drift alert | Performance alert |
+|---|---|---|
+| `stable` | 0% | 0% |
+| `customer_mix`: more new, month-to-month customers | 100% | 0% |
+| `behaviour_change`: contract customers start leaving | 0% | 100% |
+
+The last row matters most. When customers look the same but behave differently, only real outcomes show it.
+
+- **A drift alert means look, not retrain.** In `customer_mix` the model still works.
+- **A performance alert means act.** Retrain on newer data, or roll back if it started with a new release.
+- **AUC is judged against what the model expects for the same customers,** not its training score. AUC falls when customers are more alike, even if the model is fine.
+- **Offers distort outcomes.** A customer who stays because of an offer looks like a wrong prediction. Leave a random group uncontacted, and check performance on that group.
+
 ## Layout
 
 | Path | What is there |
@@ -84,11 +124,15 @@ docker run --platform linux/amd64 --pull always -p 8000:8000 ghcr.io/shkim22/tel
 | `src/telco_churn/train.py` | Fit, cross-validate, evaluate, quality gate |
 | `src/telco_churn/tracking.py` | Log to MLflow, promote, export |
 | `src/telco_churn/release.py` | Publish the champion as a GitHub release |
+| `src/telco_churn/prediction_log.py` | Record predictions without customer IDs |
+| `src/telco_churn/monitoring.py` | Drift and performance checks |
+| `src/telco_churn/report.py` | HTML monitoring report |
 | `src/telco_churn/policy.py` | Expected value of contacting a customer |
 | `src/telco_churn/predict.py` | Load the model and score customers |
 | `src/telco_churn/api/` | FastAPI service: `main.py`, `routes.py`, `schemas.py` |
 | `scripts/` | Thin command-line entry points for schedulers |
 | `config/train.yaml` | Data source, split, model settings, quality gate |
+| `config/monitoring.yaml` | Alert thresholds |
 | `config/policy.yaml` | Offer economics. **Placeholders: replace before use** |
 | `notebooks/` | Exploration. Imports from `src/`, never the reverse |
 | `data/01_raw/` | Source data, never edited. Not in git |

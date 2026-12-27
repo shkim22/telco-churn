@@ -4,7 +4,7 @@
 set -euo pipefail
 
 image=$1
-container=$(docker run -d -p 127.0.0.1::8000 "$image")
+container=$(docker run -d -p 127.0.0.1::8000 -e PREDICTION_LOG=/tmp/predictions.jsonl "$image")
 cleanup() {
   status=$?
   [ $status -eq 0 ] || docker logs "$container"
@@ -26,5 +26,10 @@ curl -fsS --json @examples/request.json "$url/predict"
 echo
 if [ "$(docker exec "$container" id -un)" != app ]; then
   echo "image does not run as the app user" >&2
+  exit 1
+fi
+log=$(docker exec "$container" cat /tmp/predictions.jsonl)
+if [ "$(wc -l <<<"$log")" -ne 2 ] || grep -q customerID <<<"$log"; then
+  echo "prediction log should hold two rows and no customer IDs" >&2
   exit 1
 fi
