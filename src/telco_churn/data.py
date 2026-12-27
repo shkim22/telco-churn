@@ -3,6 +3,7 @@
 import hashlib
 import os
 import ssl
+import time
 import urllib.request
 from pathlib import Path
 
@@ -51,14 +52,28 @@ def fetch_raw(url: str, path: str | Path, sha256: str) -> Path:
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".part")
-        # Use the operating system's certificates: python.org's macOS build ships with none.
-        context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        with urllib.request.urlopen(url, timeout=60, context=context) as response:
-            tmp.write_bytes(response.read())
+        tmp.write_bytes(_download(url))
         _check_sha256(tmp, sha256)
         os.replace(tmp, path)
     _check_sha256(path, sha256)
     return path
+
+
+def _download(url: str, attempts: int = 4) -> bytes:
+    """Download a file, retrying network errors and 429 or 5xx responses."""
+    # Use the operating system's certificates: python.org's macOS build ships with none.
+    context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=60, context=context) as response:
+                return response.read()
+        except OSError as error:  # includes URLError, HTTPError and timeouts
+            status = getattr(error, "code", None)
+            permanent = status is not None and status != 429 and status < 500
+            if permanent or attempt == attempts:
+                raise
+            time.sleep(2**attempt)
+    raise AssertionError("unreachable")
 
 
 def _check_sha256(path: Path, expected: str) -> None:

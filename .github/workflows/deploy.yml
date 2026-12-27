@@ -57,7 +57,12 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" .
           scripts/smoke_test.sh "$IMAGE:$TAG"
-          docker push "$IMAGE:$TAG"
+          # The registry sometimes refuses a push that works moments later.
+          for attempt in 1 2 3; do
+            docker push "$IMAGE:$TAG" && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 15
+          done
 
       - name: Make it the champion image
         run: |
