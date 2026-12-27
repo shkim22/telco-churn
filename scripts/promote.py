@@ -7,15 +7,22 @@ import argparse
 
 from mlflow.tracking import MlflowClient
 
-from telco_churn.tracking import champion_version, promote
+from telco_churn.tracking import PromotionError, champion_version, promote
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("run_id")
+parser.add_argument(
+    "--allow-worse", action="store_true", help="promote even if it scores worse than the champion"
+)
 
 if __name__ == "__main__":
-    run_id = parser.parse_args().run_id
+    args = parser.parse_args()
+    run_id = args.run_id
     before = champion_version()
-    version = promote(run_id)
+    try:
+        version = promote(run_id, args.allow_worse)
+    except PromotionError as error:
+        raise SystemExit(f"not promoted: {error}") from error
 
     client = MlflowClient()
     new = client.get_run(run_id).data

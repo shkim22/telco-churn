@@ -31,7 +31,9 @@ def test_track_promote_export_and_roll_back(store, config, customers, tmp_path):
     assert run.data.metrics == pytest.approx(result.metrics)
     assert champion_version() is None, "training alone must not change production"
 
-    config["model"]["alpha"] = 50.0
+    config["model"]["alpha"] = (
+        2.0  # scores better here, so returning to the first is a rollback to a worse model
+    )
     second, _ = track(config)
     assert promote(first) == "1"
     assert promote(second) == "2"
@@ -53,3 +55,16 @@ def test_failed_run_is_logged_but_cannot_be_promoted(store, config):
     with pytest.raises(PromotionError, match="failed"):
         promote(run_id)
     assert champion_version() is None
+
+
+def test_clearly_worse_model_needs_an_override(store, config):
+    good, _ = track(config)
+    promote(good)
+    config["model"]["alpha"] = 1e6  # shrinks every coefficient to about zero
+    config["quality_gate"]["min_roc_auc"] = 0.0
+    worse, _ = track(config)
+    with pytest.raises(PromotionError, match="worse than the champion"):
+        promote(worse)
+    assert champion_version().run_id == good
+    promote(worse, allow_worse=True)
+    assert champion_version().run_id == worse

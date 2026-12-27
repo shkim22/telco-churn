@@ -1,0 +1,65 @@
+name: deploy
+# scripts/release.py starts this: a new release for a new model, or a manual run to roll back.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to deploy, such as model-1-3e7c8478
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+# One deployment at a time, so two cannot race to move :champion.
+concurrency:
+  group: deploy
+
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
+  IMAGE: ghcr.io/${{ github.repository }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  deploy:
+    if: startsWith(inputs.tag || github.event.release.tag_name, 'model-')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
+      - name: Log in to the registry
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Look for an image already built for this model
+        id: image
+        run: |
+          if docker manifest inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.image.outputs.exists == 'false'
+        uses: astral-sh/setup-uv@v5
+      - name: Test the code and the released model
+        if: steps.image.outputs.exists == 'false'
+        run: |
+          uv sync --locked
+          uv run pytest
+          gh release download "$TAG" --dir models
+          uv run scripts/verify_model.py
+      - name: Build, check and push the image
+        if: steps.image.outputs.exists == 'false'
+        run: |
+          docker build -t "$IMAGE:$TAG" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" .
+          scripts/smoke_test.sh "$IMAGE:$TAG"
+          docker push "$IMAGE:$TAG"
+
+      - name: Make it the champion image
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:champion" "$IMAGE:$TAG"
+          echo "Deployed \`$IMAGE:$TAG\` as \`:champion\`" >> "$GITHUB_STEP_SUMMARY"
