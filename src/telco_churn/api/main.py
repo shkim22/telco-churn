@@ -1,6 +1,5 @@
 """Create the app: uv run uvicorn telco_churn.api.main:app"""
 
-import hashlib
 import json
 import logging
 import os
@@ -24,10 +23,9 @@ async def lifespan(app: FastAPI):
     """Load everything once. A missing or broken model stops the service from starting."""
     model_dir = Path(os.environ.get("MODEL_DIR", "models"))
     policy_path = Path(os.environ.get("POLICY_PATH", "config/policy.yaml"))
-    model_path = model_dir / "model.joblib"
-    app.state.model = load_model(model_path)
-    app.state.model_version = hashlib.sha256(model_path.read_bytes()).hexdigest()[:12]
+    app.state.model = load_model(model_dir / "model.joblib")
     app.state.metadata = json.loads((model_dir / "metadata.json").read_text())
+    app.state.model_version = app.state.metadata["model_version"]
     app.state.policy = Policy(**yaml.safe_load(policy_path.read_text()))
     yield
 

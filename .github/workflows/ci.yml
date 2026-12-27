@@ -22,6 +22,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked
+      # CI has its own empty MLflow store, so this trains and promotes a fresh model.
+      - name: Train, promote and export
+        run: |
+          uv run scripts/train.py --note "CI" | tee train.log
+          uv run scripts/promote.py "$(awk '$1 == "run_id" {print $2}' train.log)"
+          uv run scripts/export_champion.py
       - run: docker build -t telco-churn .
       - run: docker run -d --name api -p 8000:8000 telco-churn
       - name: Wait for the service
