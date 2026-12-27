@@ -1,6 +1,75 @@
-# telco-churn
+# Telco churn: from notebook to monitored service
 
-Predicts which telecom customers will leave, and which are worth contacting. Logistic regression with spline terms on the public IBM Telco dataset. Held-out ROC AUC: 0.849.
+Predicts which telecom customers are about to leave and which are worth contacting, then ships, tracks and monitors the model that does it. Built on IBM's public Telco dataset: 7,043 customers, 26.5% of whom left.
+
+## The problem
+
+Contacting every customer wastes money on people who were staying anyway. Contacting only month-to-month customers, the obvious rule, still means calling more than half of them. A useful model has to do two things: rank customers well, and give probabilities accurate enough to weigh against the cost of an offer.
+
+## Results
+
+Measured on 1,409 customers held out from training.
+
+- **Ranking:** ROC AUC 0.849 (95% CI 0.829 to 0.870).
+- **Targeting:** the top 20% of scores contain 51% of the customers who left, 2.6 times better than picking at random.
+- **Calibration:** average predicted churn is 26.8%, against 26.5% actual.
+
+![Left: predicted churn closely matches observed churn in every decile. Right: the model finds more churners than contract type alone at the same number of customers contacted.](docs/results.png)
+
+The simple model won. In repeated cross-validation, logistic regression with splines tied a tuned LightGBM:
+
+| Model | ROC AUC | PR AUC |
+|---|---|---|
+| Contract type only | 0.739 | 0.416 |
+| Logistic regression | 0.844 | 0.659 |
+| **Logistic regression with splines** | **0.849** | **0.671** |
+| LightGBM, defaults | 0.834 | 0.645 |
+| LightGBM, tuned over 40 trials | 0.849 | 0.669 |
+
+The full analysis is in [the notebook](notebooks/01_churn_exploration.ipynb).
+
+## How it works
+
+```mermaid
+flowchart TB
+    subgraph build["Build, on a laptop"]
+        direction LR
+        data["Raw data"] --> train["Train and<br/>check quality"] --> mlflow[("MLflow")] -->|promote| champion["Champion"]
+    end
+    subgraph ship["Ship, on GitHub Actions"]
+        direction LR
+        release["Release"] --> verify["Test code and<br/>re-score model"] --> image["Build and<br/>test image"] --> registry[("Image<br/>registry")]
+    end
+    subgraph run["Run and monitor"]
+        direction LR
+        api["FastAPI<br/>service"] --> log[("Prediction<br/>log")] --> monitor["Drift and<br/>performance"] --> act["Retrain or<br/>roll back"]
+        outcomes["Who actually<br/>left"] --> monitor
+    end
+    build --> ship --> run
+```
+
+**Status:** the build and ship stages have run for real. The service has only run in tests and CI, not on a host, so monitoring has only seen simulated traffic. Rolling back a deployed image is built but has not been needed yet.
+
+## Decisions worth explaining
+
+- **No class weighting or SMOTE.** Both distort probabilities, and the contact decision depends on them.
+- **Promotion is separate from training.** Training never touches production. A run must pass the quality gate and not be clearly worse than the current champion.
+- **A release is one commit plus one model.** The image is built from the commit that trained the model, so training and serving always share the same feature code.
+- **Rollback is designed to reuse the old image,** so nothing is rebuilt during an incident.
+- **Drift is measured by size, not significance.** With enough traffic, a significance test flags shifts too small to matter.
+- **Live AUC is not compared with training AUC.** It falls when customers become more alike, even if the model is fine. An early version raised false alarms in about half of simulated runs for this reason. It now compares against the AUC the model expects for the same customers.
+
+## What it does not do
+
+- **Prove that offers work.** The model ranks who is likely to leave, not who an offer would keep. That needs a randomized test.
+- **Decide who to contact, yet.** The offer costs in `config/policy.yaml` are placeholders.
+- **Test on the future.** The data is one undated snapshot, so expect live performance to be lower.
+
+The project structure follows the [MLOps for Data Scientists](https://futureproofds.com/blog/mlops-for-data-scientists/1-notebooks-dont-ship) series by Andres Vourakis, with changes where the design above differs.
+
+---
+
+# Guide
 
 ## Run it
 
@@ -147,9 +216,4 @@ The last row matters most. When customers look the same but behave differently, 
 - Scoring rejects the whole file if a column is missing or a value is unexpected, such as a new contract type.
 - Scoring refuses a model saved by a different scikit-learn version. Retrain after upgrading. Building the image checks this.
 - Only load `model.joblib` files you trained: joblib files can run code when opened.
-
-## Limits
-
-- The data is one undated snapshot, so there is no train-on-past, test-on-future check.
-- The model ranks who is likely to leave, not who an offer would keep.
 - Scores for customers in the training data look better than they would for new customers.
